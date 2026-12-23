@@ -1,0 +1,74 @@
+# Constraints instantiate the ConstraintTemplates in ../templates.
+# Apply the templates first and wait until their CRDs are established:
+#   kubectl apply -f manifests/opa/templates/
+#   kubectl wait --for=condition=established --timeout=90s \
+#     crd/k8sprivilegedcontainer.constraints.gatekeeper.sh \
+#     crd/k8shostnamespace.constraints.gatekeeper.sh \
+#     crd/k8sdisallowhostpath.constraints.gatekeeper.sh \
+#     crd/k8srunasnonroot.constraints.gatekeeper.sh
+#   kubectl apply -f manifests/opa/constraints/
+#
+# System namespaces are excluded because their components (CNI, storage
+# provisioner, Istio, Gatekeeper) legitimately need elevated privileges.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sPrivilegedContainer
+metadata:
+  name: no-privileged-containers
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+    - apiGroups: [""]
+      kinds: ["Pod"]
+    excludedNamespaces: ["kube-system", "istio-system", "gatekeeper-system"]
+  parameters:
+    forbiddenCapabilities:
+    - ALL
+    - SYS_ADMIN
+    - SYS_MODULE
+    - SYS_PTRACE
+    - SYS_RAWIO
+    - DAC_READ_SEARCH
+    - BPF
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sHostNamespace
+metadata:
+  name: no-host-namespaces
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+    - apiGroups: [""]
+      kinds: ["Pod"]
+    excludedNamespaces: ["kube-system", "istio-system", "gatekeeper-system"]
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sDisallowHostPath
+metadata:
+  name: no-hostpath-volumes
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+    - apiGroups: [""]
+      kinds: ["Pod"]
+    excludedNamespaces: ["kube-system", "istio-system", "gatekeeper-system"]
+---
+# Rolled out in "dryrun" (audit-only) mode first: violations are reported in
+# the constraint status without blocking workloads. Switch to "deny" once
+# `kubectl get k8srunasnonroot must-run-as-non-root -o yaml` shows no
+# remaining violations.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRunAsNonRoot
+metadata:
+  name: must-run-as-non-root
+spec:
+  enforcementAction: dryrun
+  match:
+    kinds:
+    - apiGroups: [""]
+      kinds: ["Pod"]
+    excludedNamespaces: ["kube-system", "istio-system", "gatekeeper-system"]
+  parameters:
+    exemptContainers: ["istio-init"]

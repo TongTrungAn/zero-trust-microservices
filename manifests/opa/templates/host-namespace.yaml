@@ -1,0 +1,30 @@
+# ---------------------------------------------------------------------------
+# Container-escape prevention #2: sharing the node's namespaces.
+#
+# hostPID     -> see / signal / ptrace host processes (nsenter -t 1 ...)
+# hostIPC     -> read host shared memory
+# hostNetwork -> use the node's network stack, sniff traffic, bypass mesh
+# ---------------------------------------------------------------------------
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8shostnamespace
+  annotations:
+    description: Forbids pods that share the host PID, IPC or network namespace.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sHostNamespace
+  targets:
+  - target: admission.k8s.gatekeeper.sh
+    rego: |
+      package k8shostnamespace
+
+      host_namespaces := ["hostPID", "hostIPC", "hostNetwork"]
+
+      violation[{"msg": msg}] {
+        field := host_namespaces[_]
+        input.review.object.spec[field] == true
+        msg := sprintf("Pod '%v' violates Zero Trust: '%v: true' is forbidden", [input.review.object.metadata.name, field])
+      }

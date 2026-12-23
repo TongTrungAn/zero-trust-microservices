@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------------------
+# Container-escape prevention #1: privileged mode and dangerous capabilities.
+#
+# A privileged container gets every Linux capability and access to all host
+# devices (it can mount the node's disk and chroot into it). Capabilities such
+# as SYS_ADMIN / SYS_MODULE / SYS_PTRACE give near-equivalent power.
+#
+# Checks containers, initContainers AND ephemeralContainers, so the policy
+# cannot be bypassed by hiding a privileged init container.
+# ---------------------------------------------------------------------------
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8sprivilegedcontainer
+  annotations:
+    description: Forbids privileged containers and dangerous Linux capabilities.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPrivilegedContainer
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            forbiddenCapabilities:
+              description: Capabilities that may not be added (with or without the CAP_ prefix).
+              type: array
+              items:
+                type: string
+  targets:
+  - target: admission.k8s.gatekeeper.sh
+    rego: |
+      package k8sprivilegedcontainer
+
+      input_containers[c] {
+        c := input.review.object.spec.containers[_]
+      }
+
+      input_containers[c] {
+        c := input.review.object.spec.initContainers[_]
+      }
+
+      input_containers[c] {
+        c := input.review.object.spec.ephemeralContainers[_]
+      }
+
+      normalize(cap) = out {
+        out := trim_prefix(upper(cap), "CAP_")
+      }
+
+      violation[{"msg": msg}] {
+        c := input_containers[_]
+        c.securityContext.privileged
+        msg := sprintf("Container '%v' vi pham Zero Trust: Cam chay quyen Privileged!", [c.name])
+      }
+
+      violation[{"msg": msg}] {
+        c := input_containers[_]
+        cap := c.securityContext.capabilities.add[_]
+        forbidden := {normalize(x) | x := input.parameters.forbiddenCapabilities[_]}
+        forbidden[normalize(cap)]
+        msg := sprintf("Container '%v' adds forbidden capability '%v'", [c.name, cap])
+      }

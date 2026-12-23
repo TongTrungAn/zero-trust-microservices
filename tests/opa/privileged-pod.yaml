@@ -1,0 +1,14 @@
+# Attack simulation: privileged container (classic container escape vector).
+# Expected: DENIED by constraint "no-privileged-containers".
+#   kubectl apply --dry-run=server -f tests/opa/privileged-pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attack-pod-privileged
+  namespace: default
+spec:
+  containers:
+  - name: nginx
+    image: nginx
+    securityContext:
+      privileged: true

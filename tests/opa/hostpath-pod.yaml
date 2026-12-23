@@ -1,0 +1,18 @@
+# Attack simulation: mount the node's root filesystem.
+# Expected: DENIED by constraint "no-hostpath-volumes".
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attack-pod-hostpath
+  namespace: default
+spec:
+  containers:
+  - name: nginx
+    image: nginx
+    volumeMounts:
+    - name: host-root
+      mountPath: /host
+  volumes:
+  - name: host-root
+    hostPath:
+      path: /

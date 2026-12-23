@@ -1,0 +1,18 @@
+# Attack simulation: hide the privileged container in initContainers to
+# bypass a naive policy that only inspects spec.containers.
+# Expected: DENIED by constraint "no-privileged-containers".
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attack-pod-privileged-init
+  namespace: default
+spec:
+  initContainers:
+  - name: escape
+    image: busybox
+    command: ["sh", "-c", "mount /dev/sda1 /mnt && chroot /mnt"]
+    securityContext:
+      privileged: true
+  containers:
+  - name: app
+    image: nginx

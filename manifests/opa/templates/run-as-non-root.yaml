@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------------------
+# Least privilege inside the container: containers should not run as root.
+#
+# Effective settings are resolved like the kubelet does: a container-level
+# securityContext overrides the pod-level one. A container passes when
+#   - runAsUser > 0, or
+#   - runAsNonRoot == true and runAsUser is not explicitly 0.
+#
+# Containers listed in "exemptContainers" are skipped (Istio's "istio-init"
+# must run as root with NET_ADMIN/NET_RAW to program iptables, unless the
+# Istio CNI plugin is used).
+# ---------------------------------------------------------------------------
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8srunasnonroot
+  annotations:
+    description: Requires containers to run as a non-root user.
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sRunAsNonRoot
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            exemptContainers:
+              description: Container names that are excluded from this check.
+              type: array
+              items:
+                type: string
+  targets:
+  - target: admission.k8s.gatekeeper.sh
+    rego: |
+      package k8srunasnonroot
+
+      input_containers[c] {
+        c := input.review.object.spec.containers[_]
+      }
+
+      input_containers[c] {
+        c := input.review.object.spec.initContainers[_]
+      }
+
+      input_containers[c] {
+        c := input.review.object.spec.ephemeralContainers[_]
+      }
+
+      is_exempt(name) {
+        input.parameters.exemptContainers[_] == name
+      }
+
+      effective(c, key) = value {
+        pod_sc := object.get(input.review.object.spec, "securityContext", {})
+        container_sc := object.get(c, "securityContext", {})
+        value := object.get(container_sc, key, object.get(pod_sc, key, null))
+      }
+
+      runs_as_non_root(c) {
+        uid := effective(c, "runAsUser")
+        uid != null
+        uid > 0
+      }
+
+      runs_as_non_root(c) {
+        effective(c, "runAsNonRoot") == true
+        effective(c, "runAsUser") != 0
+      }
+
+      violation[{"msg": msg}] {
+        c := input_containers[_]
+        not is_exempt(c.name)
+        not runs_as_non_root(c)
+        msg := sprintf("Container '%v' may run as root: set runAsNonRoot: true or runAsUser > 0", [c.name])
+      }

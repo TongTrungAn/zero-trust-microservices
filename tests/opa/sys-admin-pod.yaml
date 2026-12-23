@@ -1,0 +1,14 @@
+# Attack simulation: SYS_ADMIN capability (allows mount / cgroup abuse).
+# Expected: DENIED by constraint "no-privileged-containers".
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attack-pod-sys-admin
+  namespace: default
+spec:
+  containers:
+  - name: nginx
+    image: nginx
+    securityContext:
+      capabilities:
+        add: ["SYS_ADMIN"]

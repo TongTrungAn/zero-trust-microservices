@@ -1,0 +1,12 @@
+# Attack simulation: share the host PID namespace (nsenter -t 1 -m -u -i -n sh).
+# Expected: DENIED by constraint "no-host-namespaces".
+apiVersion: v1
+kind: Pod
+metadata:
+  name: attack-pod-hostpid
+  namespace: default
+spec:
+  hostPID: true
+  containers:
+  - name: nginx
+    image: nginx
