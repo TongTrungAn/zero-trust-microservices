@@ -1,0 +1,101 @@
+# ---------------------------------------------------------------------------
+# East-west least privilege (identity-based micro-segmentation).
+#
+# STRICT mTLS proves WHO is calling, but on its own it still lets any mesh
+# workload call any other workload. These policies turn the namespace into
+# default-deny and then allow only the call graph Bookinfo really needs:
+#
+#   ingress gateway --> productpage --> details
+#                                   \-> reviews --> ratings
+#
+# Principals are the SPIFFE identities derived from Kubernetes
+# ServiceAccounts ("<trust-domain>/ns/<namespace>/sa/<serviceaccount>").
+# ---------------------------------------------------------------------------
+
+# 1) Deny everything in "default" unless another policy explicitly allows it.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-nothing
+  namespace: default
+spec: {}
+---
+# 2) productpage: only reachable through the ingress gateway.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: productpage-from-gateway
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: productpage
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account
+    to:
+    - operation:
+        methods: ["GET", "POST"]
+---
+# 3) details: only productpage may read it.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: details-from-productpage
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: details
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/default/sa/bookinfo-productpage
+    to:
+    - operation:
+        methods: ["GET"]
+---
+# 4) reviews: only productpage may read it.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: reviews-from-productpage
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: reviews
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/default/sa/bookinfo-productpage
+    to:
+    - operation:
+        methods: ["GET"]
+---
+# 5) ratings: only reviews may read it.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: ratings-from-reviews
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: ratings
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals:
+        - cluster.local/ns/default/sa/bookinfo-reviews
+    to:
+    - operation:
+        methods: ["GET"]

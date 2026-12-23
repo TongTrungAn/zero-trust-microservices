@@ -1,0 +1,51 @@
+# ---------------------------------------------------------------------------
+# OPTIONAL hardening (not applied by scripts/deploy.sh).
+#
+# Replaces the baseline edge policies (same names => "kubectl apply" overrides
+# them) with stricter identity checks:
+#   - the token must be issued FOR this application  (aud = "bookinfo")
+#   - the user must hold the realm role "bookinfo-user"
+#
+# The ZeroTrustLab realm shipped in manifests/keycloak/ already contains the
+# audience mapper, the role, a user WITH the role (trungan) and a user
+# WITHOUT it (guest) so the difference can be demonstrated:
+#
+#   kubectl apply -f manifests/extras/strict-identity.yaml
+#   KC_USERNAME=guest ./scripts/get-token.sh   -> 403 at the gateway
+#   ./scripts/get-token.sh                     -> 200
+#
+# Roll back: kubectl apply -f manifests/istio/request-auth.yaml -f manifests/istio/auth-policy.yaml
+# ---------------------------------------------------------------------------
+apiVersion: security.istio.io/v1
+kind: RequestAuthentication
+metadata:
+  name: jwt-auth
+  namespace: istio-system
+spec:
+  selector:
+    matchLabels:
+      istio: ingressgateway
+  jwtRules:
+  - issuer: http://localhost:8080/realms/ZeroTrustLab
+    jwksUri: http://keycloak.iam.svc.cluster.local:8080/realms/ZeroTrustLab/protocol/openid-connect/certs
+    audiences:
+    - bookinfo
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-authenticated-users
+  namespace: istio-system
+spec:
+  selector:
+    matchLabels:
+      istio: ingressgateway
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        requestPrincipals:
+        - http://localhost:8080/realms/ZeroTrustLab/*
+    when:
+    - key: request.auth.claims[realm_access][roles]
+      values: ["bookinfo-user"]

@@ -1,12 +1,26 @@
+# ---------------------------------------------------------------------------
+# Layer 7 end-user authentication at the edge PEP (Istio Ingress Gateway).
+#
+# - Envoy validates the RS256 signature, "iss", "exp" and "nbf" of the JWT
+#   sent in "Authorization: Bearer <token>".
+# - issuer  : the PUBLIC issuer URL that Keycloak writes into the "iss" claim.
+#             It is pinned with KC_HOSTNAME (see manifests/keycloak/).
+# - jwksUri : the IN-CLUSTER URL istiod uses to download Keycloak's public
+#             keys. "localhost" would resolve to istiod itself, so the
+#             Kubernetes service DNS name is used instead.
+#
+# NOTE: RequestAuthentication only REJECTS INVALID tokens (HTTP 401).
+#       Requests WITHOUT a token are rejected by auth-policy.yaml (HTTP 403).
+# ---------------------------------------------------------------------------
 apiVersion: security.istio.io/v1
 kind: RequestAuthentication
 metadata:
-  annotations:
-    kubectl.kubernetes.io/last-applied-configuration: |
-      {"apiVersion":"security.istio.io/v1beta1","kind":"RequestAuthentication","metadata":{"annotations":{},"name":"jwt-auth","namespace":"istio-system"},"spec":{"jwtRules":[{"issuer":"http://localhost:8080/realms/ZeroTrustLab","jwksUri":"http://keycloak.iam.svc.cluster.local:8080/realms/ZeroTrustLab/protocol/openid-connect/certs"}]}}
   name: jwt-auth
   namespace: istio-system
 spec:
+  selector:
+    matchLabels:
+      istio: ingressgateway
   jwtRules:
   - issuer: http://localhost:8080/realms/ZeroTrustLab
     jwksUri: http://keycloak.iam.svc.cluster.local:8080/realms/ZeroTrustLab/protocol/openid-connect/certs

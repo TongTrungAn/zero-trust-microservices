@@ -1,0 +1,62 @@
+# ---------------------------------------------------------------------------
+# L7 flood / brute-force mitigation: Envoy local rate limiting (token bucket)
+# on the Istio Ingress Gateway.
+#
+# - Bucket holds at most 20 tokens and is refilled with 20 tokens every 60s
+#   => burst of 20 requests, ~20 requests/minute sustained, PER GATEWAY POD.
+# - When the bucket is empty Envoy answers "429 Too Many Requests" and adds
+#   the header "x-local-rate-limit: true".
+# - INSERT_FIRST places the filter at the START of the HTTP filter chain,
+#   so floods are dropped before the (CPU-expensive) RS256 JWT verification
+#   and RBAC filters run.
+#
+# Scope note: this mitigates application-layer (L7) HTTP floods. Volumetric
+# L3/L4 DDoS must be absorbed upstream (cloud DDoS protection / CDN).
+# ---------------------------------------------------------------------------
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: gateway-local-ratelimit
+  namespace: istio-system
+spec:
+  workloadSelector:
+    labels:
+      istio: ingressgateway
+  configPatches:
+  - applyTo: HTTP_FILTER
+    match:
+      context: GATEWAY
+      listener:
+        filterChain:
+          filter:
+            name: envoy.filters.network.http_connection_manager
+    patch:
+      operation: INSERT_FIRST
+      value:
+        name: envoy.filters.http.local_ratelimit
+        typed_config:
+          "@type": type.googleapis.com/udpa.type.v1.TypedStruct
+          type_url: type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+          value:
+            stat_prefix: http_local_rate_limiter
+            token_bucket:
+              max_tokens: 20
+              tokens_per_fill: 20
+              fill_interval: 60s
+            # % of requests the limiter evaluates
+            filter_enabled:
+              runtime_key: local_rate_limit_enabled
+              default_value:
+                numerator: 100
+                denominator: HUNDRED
+            # % of requests actually blocked (set to 0 for a "shadow" rollout)
+            filter_enforced:
+              runtime_key: local_rate_limit_enforced
+              default_value:
+                numerator: 100
+                denominator: HUNDRED
+            response_headers_to_add:
+            - append_action: OVERWRITE_IF_EXISTS_OR_ADD
+              header:
+                key: x-local-rate-limit
+                value: "true"

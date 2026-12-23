@@ -1,9 +1,15 @@
+# ---------------------------------------------------------------------------
+# Layer 4 micro-segmentation: STRICT mutual TLS for all workloads in "default".
+#
+# - Every sidecar only accepts connections that present a valid mesh
+#   certificate (SPIFFE ID: spiffe://cluster.local/ns/<ns>/sa/<sa>).
+# - Plaintext connections (e.g. from a pod without a sidecar) are rejected.
+# - Scope: namespace-wide. To enforce mesh-wide, move this resource to the
+#   Istio root namespace (istio-system).
+# ---------------------------------------------------------------------------
 apiVersion: security.istio.io/v1
 kind: PeerAuthentication
 metadata:
-  annotations:
-    kubectl.kubernetes.io/last-applied-configuration: |
-      {"apiVersion":"security.istio.io/v1beta1","kind":"PeerAuthentication","metadata":{"annotations":{},"name":"default","namespace":"default"},"spec":{"mtls":{"mode":"STRICT"}}}
   name: default
   namespace: default
 spec:
