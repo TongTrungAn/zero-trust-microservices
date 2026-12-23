@@ -1,0 +1,16 @@
+# Local secrets and environment overrides
+.env
+.env.*
+*.secret.yaml
+kubeconfig
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,9 @@
+# Force LF line endings for shell scripts, Kubernetes manifests, and docs
+# so cloning on Windows does not break scripts run inside WSL2 / Linux.
+* text=auto
+*.sh text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.png binary
