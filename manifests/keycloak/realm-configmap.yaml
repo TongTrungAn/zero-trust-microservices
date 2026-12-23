@@ -1,0 +1,102 @@
+# ---------------------------------------------------------------------------
+# ZeroTrustLab realm, imported once on first start (--import-realm skips it if
+# the realm already exists on the PVC).
+#
+# - bookinfo-client : public client used by scripts/get-token.sh
+#                     (Direct Access Grants enabled for CLI testing only;
+#                     real apps should use Authorization Code + PKCE)
+# - Audience mapper : adds aud="bookinfo" to access tokens
+# - Realm role      : bookinfo-user
+# - Users           : trungan (has bookinfo-user), guest (does not)
+#                     Passwords come from ${KC_TEST_USER_PASSWORD}, an env var
+#                     backed by the keycloak-secrets Secret - nothing in Git.
+# - Brute force     : lock the account after 5 failures, wait grows by 60s
+#                     per extra failure up to 15 min.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: iam
+data:
+  zerotrustlab-realm.json: |
+    {
+      "realm": "ZeroTrustLab",
+      "enabled": true,
+      "sslRequired": "external",
+      "registrationAllowed": false,
+      "accessTokenLifespan": 300,
+      "ssoSessionIdleTimeout": 1800,
+      "bruteForceProtected": true,
+      "permanentLockout": false,
+      "failureFactor": 5,
+      "waitIncrementSeconds": 60,
+      "maxFailureWaitSeconds": 900,
+      "maxDeltaTimeSeconds": 43200,
+      "quickLoginCheckMilliSeconds": 1000,
+      "minimumQuickLoginWaitSeconds": 60,
+      "roles": {
+        "realm": [
+          {
+            "name": "bookinfo-user",
+            "description": "May access the Bookinfo application through the ingress gateway"
+          }
+        ]
+      },
+      "clients": [
+        {
+          "clientId": "bookinfo-client",
+          "name": "Bookinfo CLI client",
+          "enabled": true,
+          "publicClient": true,
+          "protocol": "openid-connect",
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "implicitFlowEnabled": false,
+          "redirectUris": ["http://localhost:8081/*"],
+          "webOrigins": ["+"],
+          "attributes": {
+            "pkce.code.challenge.method": "S256"
+          },
+          "protocolMappers": [
+            {
+              "name": "bookinfo-audience",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "consentRequired": false,
+              "config": {
+                "included.custom.audience": "bookinfo",
+                "access.token.claim": "true",
+                "id.token.claim": "false"
+              }
+            }
+          ]
+        }
+      ],
+      "users": [
+        {
+          "username": "trungan",
+          "enabled": true,
+          "email": "trungan@zerotrust.lab",
+          "emailVerified": true,
+          "firstName": "Trung An",
+          "lastName": "Tong",
+          "credentials": [
+            { "type": "password", "value": "${KC_TEST_USER_PASSWORD}", "temporary": false }
+          ],
+          "realmRoles": ["bookinfo-user"]
+        },
+        {
+          "username": "guest",
+          "enabled": true,
+          "email": "guest@zerotrust.lab",
+          "emailVerified": true,
+          "firstName": "Guest",
+          "lastName": "User",
+          "credentials": [
+            { "type": "password", "value": "${KC_TEST_USER_PASSWORD}", "temporary": false }
+          ],
+          "realmRoles": []
+        }
+      ]
+    }

@@ -1,0 +1,147 @@
+# ---------------------------------------------------------------------------
+# Identity Provider (Root of Trust for end-user identity).
+#
+# Namespace "iam" is intentionally NOT labelled for sidecar injection:
+# istiod fetches the JWKS from Keycloak directly over the cluster network.
+#
+# Credentials are NOT stored in Git. Create the secret first, e.g.:
+#   kubectl -n iam create secret generic keycloak-secrets \
+#     --from-literal=admin-password="$(openssl rand -base64 18)" \
+#     --from-literal=test-user-password="$(openssl rand -base64 18)"
+# (scripts/deploy.sh does this automatically.)
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: iam
+---
+# Stateful resilience: realm, users, sessions and - most importantly - the
+# RSA signing keys survive pod restarts. Without it every restart generates
+# new keys and invalidates all previously issued tokens.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: keycloak-data
+  namespace: iam
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: iam
+  labels:
+    app: keycloak
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate            # RWO volume: never run two pods on the same data
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: keycloak
+        image: quay.io/keycloak/keycloak:26.0
+        # Dev mode (embedded H2 database on the PVC) is fine for a lab.
+        # Production: "start" + external PostgreSQL + TLS.
+        args: ["start-dev", "--import-realm"]
+        env:
+        - name: KC_BOOTSTRAP_ADMIN_USERNAME
+          value: admin
+        - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: keycloak-secrets
+              key: admin-password
+        # Referenced as ${KC_TEST_USER_PASSWORD} inside the realm import file
+        - name: KC_TEST_USER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: keycloak-secrets
+              key: test-user-password
+        # Issuer synchronization fix: pin the PUBLIC URL so the "iss" claim is
+        # always http://localhost:8080/realms/ZeroTrustLab, no matter whether
+        # the token was requested via port-forward, NodePort or service DNS.
+        - name: KC_HOSTNAME
+          value: http://localhost:8080
+        # ...while still letting in-cluster clients (istiod fetching the JWKS)
+        # use the internal service name.
+        - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+          value: "true"
+        - name: KC_HTTP_ENABLED
+          value: "true"
+        - name: KC_HEALTH_ENABLED
+          value: "true"
+        ports:
+        - name: http
+          containerPort: 8080
+        - name: management
+          containerPort: 9000
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: management
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          failureThreshold: 30
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: management
+          initialDelaySeconds: 120
+          periodSeconds: 20
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            memory: 1536Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+        - name: data
+          mountPath: /opt/keycloak/data
+        - name: realm-import
+          mountPath: /opt/keycloak/data/import
+          readOnly: true
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: keycloak-data
+      - name: realm-import
+        configMap:
+          name: keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: iam
+  labels:
+    app: keycloak
+spec:
+  type: ClusterIP
+  selector:
+    app: keycloak
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
